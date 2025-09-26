@@ -1,0 +1,217 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define MAX_CARDS 100
+#define ATTRS 4
+#define NAME_LEN 64
+#define MAX_ROUNDS 20000
+
+typedef struct {
+    char name[NAME_LEN];
+    int attrs[ATTRS]; // População, PIB, Área, IDH
+} Card;
+
+typedef struct {
+    Card cards[MAX_CARDS];
+    int start;
+    int size;
+} Queue;
+
+// --------- Funções de fila ----------
+void init_queue(Queue *q) {
+    q->start = 0;
+    q->size = 0;
+}
+
+int is_empty(const Queue *q) {
+    return q->size == 0;
+}
+
+int push_back(Queue *q, Card c) {
+    if (q->size >= MAX_CARDS) return 0;
+    int idx = (q->start + q->size) % MAX_CARDS;
+    q->cards[idx] = c;
+    q->size++;
+    return 1;
+}
+
+int pop_front(Queue *q, Card *out) {
+    if (is_empty(q)) return 0;
+    *out = q->cards[q->start];
+    q->start = (q->start + 1) % MAX_CARDS;
+    q->size--;
+    return 1;
+}
+
+void append_queue(Queue *dest, Queue *src) {
+    Card tmp;
+    while (!is_empty(src)) {
+        pop_front(src, &tmp);
+        push_back(dest, tmp);
+    }
+}
+
+// ---------- Utils ----------
+void print_card(const Card *c) {
+    printf("%-15s | POP:%8d | PIB:%8d | AREA:%8d | IDH:%3d\n",
+           c->name, c->attrs[0], c->attrs[1], c->attrs[2], c->attrs[3]);
+}
+
+void print_attr_names() {
+    printf("Atributos: POP | PIB | AREA | IDH\n");
+}
+
+int read_int(const char *msg) {
+    char line[64];
+    int val;
+    while (1) {
+        printf("%s", msg);
+        if (fgets(line, sizeof(line), stdin) && sscanf(line, "%d", &val) == 1)
+            return val;
+        printf("Entrada inválida, tente novamente.\n");
+    }
+}
+
+int choose_attr() {
+    char line[64];
+    char choice[10];
+    while (1) {
+        printf("Escolha atributo (POP/PIB/AREA/IDH): ");
+        if (fgets(line, sizeof(line), stdin)) {
+            sscanf(line, "%s", choice);
+            if (strcasecmp(choice, "POP") == 0) return 0;
+            if (strcasecmp(choice, "PIB") == 0) return 1;
+            if (strcasecmp(choice, "AREA") == 0) return 2;
+            if (strcasecmp(choice, "IDH") == 0) return 3;
+        }
+        printf("Entrada inválida.\n");
+    }
+}
+
+// ---------- Jogo ----------
+int compare_attr(const Card *a, const Card *b, int attr_index) {
+    if (a->attrs[attr_index] > b->attrs[attr_index]) return 1;
+    if (a->attrs[attr_index] < b->attrs[attr_index]) return -1;
+    return 0;
+}
+
+void game_loop(Queue *player, Queue *cpu) {
+    Queue pot;
+    init_queue(&pot);
+
+    int round = 1;
+    while (!is_empty(player) && !is_empty(cpu) && round <= MAX_ROUNDS) {
+        printf("\n====== Rodada %d ======\n", round);
+        Card pcard, ccard;
+        pop_front(player, &pcard);
+        pop_front(cpu, &ccard);
+
+        printf("Sua carta:\n");
+        print_card(&pcard);
+        print_attr_names();
+        int choice = choose_attr();
+
+        printf("Carta da CPU:\n");
+        print_card(&ccard);
+
+        int result = compare_attr(&pcard, &ccard, choice);
+        if (result == 1) {
+            printf("Você venceu a rodada!\n");
+            push_back(player, pcard);
+            push_back(player, ccard);
+            append_queue(player, &pot);
+        } else if (result == -1) {
+            printf("CPU venceu a rodada!\n");
+            push_back(cpu, pcard);
+            push_back(cpu, ccard);
+            append_queue(cpu, &pot);
+        } else {
+            printf("Empate! Cartas vão para o pote.\n");
+            push_back(&pot, pcard);
+            push_back(&pot, ccard);
+        }
+
+        printf("Placar: Você=%d | CPU=%d | Pote=%d\n", player->size, cpu->size, pot.size);
+        round++;
+    }
+
+    if (is_empty(cpu))
+        printf("\nParabéns! Você venceu com %d cartas.\n", player->size);
+    else if (is_empty(player))
+        printf("\nA CPU venceu com %d cartas.\n", cpu->size);
+    else
+        printf("\nEmpate técnico!\n");
+}
+
+// ---------- Main ----------
+int main() {
+    srand((unsigned)time(NULL));
+
+    Queue player, cpu;
+    init_queue(&player);
+    init_queue(&cpu);
+
+    // 5 países bots fixos
+    Card bots[5] = {
+        {"Brasil", {214000000, 1900000, 8516000, 75}},
+        {"EUA", {331000000, 21400000, 9834000, 92}},
+        {"China", {1440000000, 14300000, 9597000, 76}},
+        {"Alemanha", {83000000, 4200000, 357000, 91}},
+        {"Japão", {126000000, 5000000, 378000, 89}}
+    };
+
+    // adiciona bots na fila CPU
+    for (int i = 0; i < 5; i++) push_back(&cpu, bots[i]);
+
+    int opcao;
+    do {
+        printf("\n=== SUPER TRUNFO DE PAISES ===\n");
+        printf("1) Ver minhas cartas\n");
+        printf("2) Ver países bot\n");
+        printf("3) Adicionar país\n");
+        printf("4) Batalhar\n");
+        printf("5) Sair\n");
+        printf("Escolha: ");
+        scanf("%d", &opcao);
+        getchar();
+
+        if (opcao == 1) {
+            printf("\n--- Minhas cartas ---\n");
+            if (is_empty(&player)) printf("Você não tem cartas.\n");
+            else {
+                for (int i = 0; i < player.size; i++) {
+                    int idx = (player.start + i) % MAX_CARDS;
+                    print_card(&player.cards[idx]);
+                }
+            }
+        } else if (opcao == 2) {
+            printf("\n--- Países Bot ---\n");
+            for (int i = 0; i < cpu.size; i++) {
+                int idx = (cpu.start + i) % MAX_CARDS;
+                print_card(&cpu.cards[idx]);
+            }
+        } else if (opcao == 3) {
+            Card novo;
+            printf("Nome do país: ");
+            fgets(novo.name, NAME_LEN, stdin);
+            novo.name[strcspn(novo.name, "\n")] = '\0';
+            novo.attrs[0] = read_int("População: ");
+            novo.attrs[1] = read_int("PIB: ");
+            novo.attrs[2] = read_int("Área: ");
+            novo.attrs[3] = read_int("IDH (0-100): ");
+            push_back(&player, novo);
+            printf("País adicionado à sua mão!\n");
+        } else if (opcao == 4) {
+            if (is_empty(&player)) {
+                printf("Você precisa ter pelo menos uma carta para batalhar!\n");
+            } else {
+                game_loop(&player, &cpu);
+            }
+        }
+    } while (opcao != 5);
+
+    printf("Saindo do jogo...\n");
+    return 0;
+}
